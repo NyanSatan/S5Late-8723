@@ -11,6 +11,12 @@ from enum import Enum
 
 import usb
 
+try:
+    from jtag_cfg import *
+    WITH_JTAG = True
+except ImportError:
+    WITH_JTAG = False
+
 # ============================ Configuration ============================
 
 PlatformConfig = namedtuple("PlatformConfig", ["pid", "name", "config", "overwrite_len", "pwn_name", "fake_state", "magic_val"])
@@ -652,7 +658,32 @@ def do_write(args):
 
     dev.close()
 
-    dev.close()
+if WITH_JTAG:
+    def do_jtag(args):
+        dev, platform = device_open()
+
+        if platform.config != "s5l8740":
+            print("JTAG unlock is only supported on S5L8740 SoC (iPod nano 7)")
+            exit(-1)
+
+        status = read32(dev, S5L8740_JTAG_UNLOCK_STATUS_REG)
+
+        if status & 0x1:
+            print("JTAG is already unlocked")
+            exit(0)
+
+        for word in S5L8740_JTAG_UNLOCK_KEY:
+            write32(dev, S5L8740_JTAG_UNLOCK_KEY_REG, word)
+
+        status = read32(dev, S5L8740_JTAG_UNLOCK_STATUS_REG)
+
+        if not (status & 0x1):
+            print("JTAG did NOT unlock")
+            exit(-1)
+
+        print("successfully unlocked JTAG")
+
+        dev.close()
 
 def hexint(str) -> int:
     return int(str, 16)
@@ -702,6 +733,10 @@ def main():
     write_parse.set_defaults(func=do_write)
     write_parse.add_argument("addr", type=hexint, help="address to write")
     write_parse.add_argument("value", type=hexint, help="value to write")
+
+    if WITH_JTAG:
+        jtag_parse = subparsers.add_parser("jtag", help="unlock JTAG (only S5L8740)")
+        jtag_parse.set_defaults(func=do_jtag)
 
     args = parser.parse_args()
     if not hasattr(args, "func"):
